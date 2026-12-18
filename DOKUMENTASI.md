@@ -19,7 +19,7 @@ Platform ini mengintegrasikan dua antarmuka utama:
 - **Frontend Web**: Next.js 16.4.2 (Turbopack), React 19.3.1, Tailwind CSS 3.4.1, Lucide React Icons.
 - **Mobile Runtime**: Capacitor CLI 8.5.3, `@capacitor/android`, `@capacitor/ios`, `@capacitor/camera`, `@capacitor/geolocation`.
 - **Database & Backend**: Supabase PostgreSQL dengan PostgREST API Engine dan Supabase Storage.
-- **Autentikasi & Keamanan**: Password Hashing PBKDF2 (SHA-512, 1000 iterasi) dengan dukungan Web Crypto API pada mobile client.
+- **Autentikasi & Keamanan**: Password Hashing PBKDF2 (SHA-512, 210.000 iterasi; hash lama di-upgrade otomatis saat login). Sesi berupa token bertanda tangan HMAC (`SESSION_SECRET`) — cookie httpOnly untuk web, `Authorization: Bearer` untuk aplikasi mobile. `src/proxy.js` mewajibkan sesi untuk semua `/api/*` (kecuali `/api/auth/*`) dan menerapkan hak akses per role; setiap route mengunci data ke `pabrik_id` milik sesi (`src/lib/guard.js`).
 
 ---
 
@@ -84,7 +84,7 @@ Setiap transaksi operasional secara otomatis menjurnal pasangan akun berimbang:
 ## 6. Aplikasi Mobile (Android APK & iOS)
 
 Aplikasi mobile dibangun menggunakan Capacitor yang membungkus aset statis `out/index.html` dengan plugin native:
-- **Koneksi Supabase Cloud Mandiri**: Berkomunikasi langsung ke REST API PostgREST tanpa bergantung pada server lokal pengembang.
+- **Koneksi lewat Server API**: Semua data (login, produk, check-point, kartu piutang, upload foto) lewat API server (default `https://raja-kerupuk.vercel.app`). Aplikasi tidak menyimpan kunci Supabase apa pun; kunci `service_role` hanya ada di environment server.
 - **Deteksi Geolocation**: Menangkap koordinat GPS latitude dan longitude saat drop dilakukan di warung rekanan.
 - **Kamera & Galeri**: Mengunggah foto bukti fisik drop langsung ke Supabase Storage bucket `drop-photos`.
 - **Sinkronisasi Status Bar**: Menyesuaikan latar belakang status bar native dengan navigasi antarmuka.

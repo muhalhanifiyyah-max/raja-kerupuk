@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getSession, scopePabrikId, canAccessPabrik } from '@/lib/guard';
 import { deleteTransaction, updateTransaction } from '@/accounting';
 import { queryOne, queryAll } from '@/supabase';
 
@@ -12,7 +13,7 @@ export async function GET(request, { params }) {
       [journalId]
     );
 
-    if (!journal) {
+    if (!journal || !canAccessPabrik(await getSession(request), journal.pabrik_id)) {
       return NextResponse.json({ success: false, error: 'Transaksi tidak ditemukan' }, { status: 404 });
     }
 
@@ -39,7 +40,7 @@ export async function PUT(request, { params }) {
     const body = await request.json();
     const { tanggal, keterangan, referensi, pabrik_id } = body;
 
-    const result = await updateTransaction(pabrik_id ? Number(pabrik_id) : null, journalId, {
+    const result = await updateTransaction(scopePabrikId(await getSession(request), pabrik_id), journalId, {
       tanggal,
       keterangan,
       referensi
@@ -58,7 +59,7 @@ export async function DELETE(request, { params }) {
     const { searchParams } = new URL(request.url);
     const pabrikId = searchParams.get('pabrik_id');
 
-    const result = await deleteTransaction(pabrikId ? Number(pabrikId) : null, journalId);
+    const result = await deleteTransaction(scopePabrikId(await getSession(request), pabrikId), journalId);
 
     return NextResponse.json(result);
   } catch (error) {

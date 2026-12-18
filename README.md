@@ -49,7 +49,7 @@ Setiap aksi transaksi di antarmuka web maupun aplikasi mobile memicu mutasi Debi
 - **Frontend Web**: Next.js 16.4.2 (Turbopack), React 19.3.1, Tailwind CSS 3.4.1, Lucide React Icons
 - **Mobile Runtime**: Capacitor CLI 8.5.3, `@capacitor/android`, `@capacitor/ios`, `@capacitor/camera`, `@capacitor/geolocation`
 - **Database & Backend**: Supabase PostgreSQL dengan PostgREST API Engine dan Supabase Cloud Storage
-- **Keamanan Sandi**: Password Hashing PBKDF2 (SHA-512, 1000 iterasi)
+- **Keamanan Sandi**: Password Hashing PBKDF2 (SHA-512, 210.000 iterasi) dan sesi bertanda tangan (`SESSION_SECRET` wajib diisi di `.env` dan di environment Vercel)
 
 ---
 

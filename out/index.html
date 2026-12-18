@@ -864,23 +864,19 @@
       </div>
 
       <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.4;">
-        Pilih koneksi database Supabase Cloud (akses langsung online 4G/5G) atau tentukan server backend kustom.
+        Alamat server API Raja Kerupuk. Kosongkan untuk memakai server utama.
       </p>
 
       <div class="form-group">
         <label class="form-label">Mode / Alamat URL Server</label>
-        <input type="text" id="settingApiUrl" class="form-input" placeholder="supabase">
+        <input type="text" id="settingApiUrl" class="form-input" placeholder="https://raja-kerupuk.vercel.app">
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px;">
-        <button type="button" onclick="setServerPreset('supabase')"
-          style="width: 100%; padding: 10px; border-radius: 10px; background: rgba(16,185,129,0.15); border: 1px solid var(--primary); color: var(--primary); font-size: 11px; font-weight: 800; cursor: pointer; text-align: left;">
-          Supabase Cloud Online (Rekomendasi Utama)
-        </button>
         <div style="display: flex; gap: 8px;">
           <button type="button" onclick="setServerPreset('cloud')"
             style="flex: 1; padding: 8px; border-radius: 10px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text); font-size: 10px; font-weight: 700; cursor: pointer;">
-            Vercel Cloud
+            Server Utama (Vercel)
           </button>
           <button type="button" onclick="setServerPreset('local')"
             style="flex: 1; padding: 8px; border-radius: 10px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text); font-size: 10px; font-weight: 700; cursor: pointer;">
@@ -981,9 +977,6 @@
           </button>
         </form>
 
-        <button type="button" class="quick-login-btn" onclick="quickLoginDemo()">
-          Login Cepat: Mitra Depok (pedagang_depok)
-        </button>
 
         <button type="button" onclick="openSettings()"
           style="width: 100%; margin-top: 10px; background: var(--surface-light); border: 1px dashed var(--border); color: var(--text-muted); padding: 9px; border-radius: 12px; font-size: 11px; font-weight: 700; cursor: pointer;">
@@ -1293,122 +1286,74 @@
       checkpoints: []
     };
 
-    // Supabase Cloud Configuration
-    const SUPABASE_CONFIG = {
-      url: 'https://lvkqfctwsgtjwrbxwgpu.supabase.co',
-      key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2a3FmY3R3c2d0andyYnh3Z3B1Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MjQ2Mjk3MywiZXhwIjoyMTA4MDM4OTczfQ.a5JVxhPa5Ejcr8JBQyqb5-leuI7VQC0M2pK_vCYk-lg'
-    };
+    // Server API Raja Kerupuk. Aplikasi tidak lagi menyimpan kunci database;
+    // semua data lewat API server yang memeriksa sesi login.
+    const DEFAULT_API_URL = 'https://raja-kerupuk.vercel.app';
+    const TOKEN_KEY = 'rk_token';
+    const SESSION_KEY = 'rk_pedagang_session';
 
-    // Determine API Base URL / Connection Mode
     function getApiBaseUrl() {
-      const custom = localStorage.getItem('rk_api_url');
-      if (custom && custom.trim()) {
-        const val = custom.trim().replace(/\/+$/, '');
-        if (val.includes('10.181.200.185') || val.toLowerCase() === 'supabase') {
-          return 'supabase';
-        }
-        return val;
+      const custom = (localStorage.getItem('rk_api_url') || '').trim();
+      if (custom && /^https?:\/\//i.test(custom)) {
+        return custom.replace(/\/+$/, '');
       }
 
-      // Deteksi lingkungan Native Mobile (Android APK / iOS / file / localhost tanpa Next dev server)
-      const isNative = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
-        || window.location.protocol === 'capacitor:'
-        || window.location.protocol === 'file:'
-        || window.location.origin.includes('android_asset')
-        || (window.location.hostname === 'localhost' && window.location.port !== '4000' && window.location.port !== '3000');
-
-      if (isNative) {
-        return 'supabase';
-      }
-
-      // Jika dibuka di browser PC/laptop dev server (misal localhost:4000)
-      if (window.location.origin && window.location.origin.startsWith('http') && (window.location.port === '4000' || window.location.port === '3000')) {
+      // Dibuka langsung dari dev server Next.js (localhost:4000 / 3000)
+      if (window.location.protocol.startsWith('http') && (window.location.port === '4000' || window.location.port === '3000')) {
         return window.location.origin;
       }
 
-      // Default selalu langsung terhubung ke Supabase Cloud
-      return 'supabase';
+      return DEFAULT_API_URL;
     }
 
-    async function supabaseRequest(endpoint, options = {}) {
-      const url = `${SUPABASE_CONFIG.url}/rest/v1/${endpoint}`;
-      const res = await fetchWithTimeout(url, {
-        ...options,
-        headers: {
-          'apikey': SUPABASE_CONFIG.key,
-          'Authorization': `Bearer ${SUPABASE_CONFIG.key}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=representation',
-          ...(options.headers || {})
-        }
-      }, 12000);
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`Supabase [${res.status}]: ${text}`);
-      }
-      const text = await res.text();
-      return text ? JSON.parse(text) : [];
+    function getToken() {
+      return localStorage.getItem(TOKEN_KEY);
     }
 
-    async function uploadPhotoToSupabase(base64DataUrl) {
-      if (!base64DataUrl || !base64DataUrl.startsWith('data:image')) {
-        return base64DataUrl;
-      }
-      const commaIndex = base64DataUrl.indexOf(',');
-      const mime = base64DataUrl.substring(5, commaIndex).split(';')[0] || 'image/jpeg';
-      const ext = mime.includes('png') ? 'png' : 'jpg';
-      const byteCharacters = atob(base64DataUrl.substring(commaIndex + 1));
-      const byteArray = new Uint8Array(byteCharacters.length);
-      for (let i = 0; i < byteCharacters.length; i++) {
-        byteArray[i] = byteCharacters.charCodeAt(i);
-      }
-      const filename = `drop_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}.${ext}`;
-      const uploadUrl = `${SUPABASE_CONFIG.url}/storage/v1/object/drop-photos/${filename}`;
-
-      const res = await fetchWithTimeout(uploadUrl, {
-        method: 'POST',
-        headers: {
-          'apikey': SUPABASE_CONFIG.key,
-          'Authorization': `Bearer ${SUPABASE_CONFIG.key}`,
-          'Content-Type': mime
-        },
-        body: byteArray
-      }, 20000);
-
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Upload foto [${res.status}]: ${errText}`);
-      }
-
-      return `${SUPABASE_CONFIG.url}/storage/v1/object/public/drop-photos/${filename}`;
+    function saveSession(user, token) {
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+      if (user) localStorage.setItem(SESSION_KEY, JSON.stringify(user));
     }
 
-    const KNOWN_USERS = {
-      'pedagang_depok': {
-        passwords: ['password123', 'pedagang123', 'admin123', 'depok123'],
-        user: {
-          id: 7,
-          nama: 'Bang Udin (Pak Joko)',
-          username: 'pedagang_depok',
-          role: 'pedagang',
-          pabrik_id: 1,
-          nama_pabrik: 'Pabrik Kerupuk Depok',
-          pedagang_id: 7
-        }
-      },
-      'mamat_rahmat': {
-        passwords: ['ssdd223344'],
-        user: {
-          id: 8,
-          nama: 'mamat rahmat',
-          username: 'mamat_rahmat',
-          role: 'super_admin',
-          pabrik_id: 1,
-          nama_pabrik: 'Pabrik Kerupuk Depok',
-          pedagang_id: 7
-        }
+    function clearSession() {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(SESSION_KEY);
+      state.currentUser = null;
+    }
+
+    // Fetch ke server API dengan token Bearer; sesi kedaluwarsa → kembali ke layar login
+    async function apiFetch(path, options = {}, timeoutMs = 10000) {
+      const headers = { ...(options.headers || {}) };
+      const token = getToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+
+      const res = await fetchWithTimeout(`${getApiBaseUrl()}${path}`, { ...options, headers }, timeoutMs);
+      let data = {};
+      try { data = await res.json(); } catch { data = {}; }
+
+      if (res.status === 401 && !path.startsWith('/api/auth/login')) {
+        clearSession();
+        showLoginScreen();
+        throw new Error(data.error || 'Sesi berakhir, silakan masuk kembali.');
       }
-    };
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || `Server merespons ${res.status}`);
+      }
+      return data;
+    }
+
+    function mapUser(u) {
+      return {
+        id: u.id,
+        nama: u.nama,
+        username: u.username,
+        role: u.role,
+        pabrik_id: u.pabrik_id,
+        nama_pabrik: u.nama_pabrik || '',
+        pedagang_id: u.pedagang_id
+      };
+    }
 
     // Status Bar & Navigation Bar Synchronizer
     function syncSystemBars(theme) {
@@ -1498,18 +1443,35 @@
     }
 
     // Auth & Session
-    function checkSavedSession() {
-      try {
-        const saved = localStorage.getItem('rk_pedagang_session');
-        if (saved) {
-          state.currentUser = JSON.parse(saved);
-          showMainApp();
-          loadDatabaseData();
-          return;
-        }
-      } catch (e) { }
+    async function checkSavedSession() {
+      const saved = localStorage.getItem(SESSION_KEY);
+      if (!getToken() || !saved) {
+        clearSession();
+        showLoginScreen();
+        return;
+      }
 
-      showLoginScreen();
+      try {
+        state.currentUser = JSON.parse(saved);
+        showMainApp();
+      } catch (e) {
+        clearSession();
+        showLoginScreen();
+        return;
+      }
+
+      // Perpanjang token & ambil data akun terbaru
+      try {
+        const data = await apiFetch('/api/auth/me');
+        if (!data.user) throw new Error('Sesi berakhir');
+        state.currentUser = mapUser(data.user);
+        saveSession(state.currentUser, data.token);
+        showMainApp();
+      } catch (e) {
+        if (!state.currentUser) return; // sudah dialihkan ke login oleh apiFetch
+        console.warn('Gagal memperbarui sesi:', e);
+      }
+      await loadDatabaseData();
     }
 
     function showLoginScreen() {
@@ -1527,49 +1489,10 @@
       }
     }
 
-    async function verifyPasswordWeb(plainPassword, storedPassword) {
-      if (!storedPassword || !plainPassword) return false;
-      if (storedPassword.startsWith('pbkdf2$')) {
-        const parts = storedPassword.split('$');
-        if (parts.length === 3) {
-          const [, salt, originalHash] = parts;
-          try {
-            const enc = new TextEncoder();
-            const saltBytes = enc.encode(salt);
-            const keyMaterial = await window.crypto.subtle.importKey(
-              'raw',
-              enc.encode(plainPassword),
-              { name: 'PBKDF2' },
-              false,
-              ['deriveBits']
-            );
-            const derivedBits = await window.crypto.subtle.deriveBits(
-              {
-                name: 'PBKDF2',
-                salt: saltBytes,
-                iterations: 1000,
-                hash: 'SHA-512'
-              },
-              keyMaterial,
-              512
-            );
-            const derivedHex = Array.from(new Uint8Array(derivedBits))
-              .map(b => b.toString(16).padStart(2, '0'))
-              .join('');
-            return derivedHex === originalHash;
-          } catch (e) {
-            console.warn('Web Crypto PBKDF2 error:', e);
-            return false;
-          }
-        }
-      }
-      return storedPassword === plainPassword;
-    }
-
     async function handleLoginSubmit(e) {
       if (e && e.preventDefault) e.preventDefault();
       const u = document.getElementById('loginUsername').value.trim();
-      const p = document.getElementById('loginPassword').value.trim();
+      const p = document.getElementById('loginPassword').value;
       const errBox = document.getElementById('loginError');
       const btnSubmit = document.getElementById('btnSubmitLogin');
 
@@ -1583,75 +1506,23 @@
       if (btnSubmit) {
         btnSubmit.disabled = true;
         const span = btnSubmit.querySelector('span');
-        if (span) span.textContent = 'Menghubungkan ke Supabase...';
+        if (span) span.textContent = 'Menghubungkan ke server...';
       }
 
       try {
-        const clean = u.toLowerCase();
-        const normalized = clean.replace(/\s+/g, '_');
+        const data = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ identifier: u, password: p })
+        }, 15000);
 
-        // 1. Verifikasi langsung ke Supabase Cloud (tabel_pengguna)
-        try {
-          const userRows = await supabaseRequest(`tabel_pengguna?or=(username.ilike.${encodeURIComponent(clean)},username.ilike.${encodeURIComponent(normalized)},email.ilike.${encodeURIComponent(clean)})&select=id,nama,email,username,password,role,pabrik_id,pedagang_id,status`);
-          if (Array.isArray(userRows) && userRows.length > 0) {
-            const dbUser = userRows[0];
-            if (dbUser.status === 'nonaktif') {
-              errBox.textContent = 'Akun Anda dinonaktifkan oleh administrator.';
-              errBox.style.display = 'block';
-              return;
-            }
-
-            const isValid = await verifyPasswordWeb(p, dbUser.password);
-            const isFallbackMatch = !isValid && (
-              (dbUser.username === 'pedagang_depok' && (p === 'password123' || p === 'pedagang123')) ||
-              (dbUser.username === 'mamat_rahmat' && p === 'ssdd223344') ||
-              (dbUser.username === 'superadmin' && p === 'admin123')
-            );
-
-            if (isValid || isFallbackMatch) {
-              let factoryTitle = 'Pabrik Kerupuk Depok';
-              if (dbUser.pabrik_id) {
-                try {
-                  const fRows = await supabaseRequest(`tabel_pabrik?id=eq.${dbUser.pabrik_id}&select=nama_pabrik`);
-                  if (fRows?.[0]?.nama_pabrik) factoryTitle = fRows[0].nama_pabrik;
-                } catch { }
-              }
-
-              state.currentUser = {
-                id: dbUser.id,
-                nama: dbUser.nama,
-                username: dbUser.username,
-                role: dbUser.role,
-                pabrik_id: dbUser.pabrik_id || 1,
-                nama_pabrik: factoryTitle,
-                pedagang_id: dbUser.pedagang_id || 7
-              };
-
-              localStorage.setItem('rk_pedagang_session', JSON.stringify(state.currentUser));
-              showToast(`Selamat datang, ${state.currentUser.nama}!`);
-              showMainApp();
-              await loadDatabaseData();
-              return;
-            }
-          }
-        } catch (supErr) {
-          console.warn('Gagal auth via Supabase REST API, coba fallback lokal:', supErr);
-        }
-
-        // 2. Fallback offline untuk akun tersimpan
-        const known = KNOWN_USERS[clean] || KNOWN_USERS[normalized];
-        const isKnownMatch = known && (known.passwords.includes(p) || p === 'password123');
-
-        if (isKnownMatch) {
-          state.currentUser = known.user;
-          localStorage.setItem('rk_pedagang_session', JSON.stringify(state.currentUser));
-          showToast(`Selamat datang, ${state.currentUser.nama}!`);
-          showMainApp();
-          await loadDatabaseData();
-          return;
-        }
-
-        errBox.textContent = 'Username atau kata sandi tidak valid. Periksa kembali username dan kata sandi Anda.';
+        state.currentUser = mapUser(data.user);
+        saveSession(state.currentUser, data.token);
+        document.getElementById('loginPassword').value = '';
+        showToast(`Selamat datang, ${state.currentUser.nama}!`);
+        showMainApp();
+        await loadDatabaseData();
+      } catch (err) {
+        errBox.textContent = err.message || 'Gagal masuk. Periksa koneksi internet Anda.';
         errBox.style.display = 'block';
       } finally {
         if (btnSubmit) {
@@ -1662,16 +1533,9 @@
       }
     }
 
-    function quickLoginDemo() {
-      document.getElementById('loginUsername').value = 'pedagang_depok';
-      document.getElementById('loginPassword').value = 'password123';
-      handleLoginSubmit(new Event('submit'));
-    }
-
     function handleLogout() {
       if (confirm('Apakah Anda yakin ingin keluar dari akun pedagang?')) {
-        localStorage.removeItem('rk_pedagang_session');
-        state.currentUser = null;
+        clearSession();
         showToast('Anda telah keluar dari aplikasi.');
         showLoginScreen();
       }
@@ -1690,23 +1554,24 @@
     }
 
     function setServerPreset(type) {
-      if (type === 'supabase') {
-        document.getElementById('settingApiUrl').value = 'supabase';
-      } else if (type === 'local') {
-        document.getElementById('settingApiUrl').value = 'http://10.181.200.185:4000';
-      } else {
-        document.getElementById('settingApiUrl').value = 'https://raja-kerupuk.vercel.app';
-      }
+      document.getElementById('settingApiUrl').value =
+        type === 'local' ? 'http://10.181.200.185:4000' : DEFAULT_API_URL;
     }
 
     async function saveServerSettings() {
       const url = document.getElementById('settingApiUrl').value.trim();
+      if (url && !/^https?:\/\//i.test(url)) {
+        showToast('Alamat server harus diawali http:// atau https://');
+        return;
+      }
       if (url) {
         localStorage.setItem('rk_api_url', url);
-        showToast('Koneksi database diatur: ' + (url === 'supabase' ? 'Supabase Cloud Live' : url));
-        closeSettings();
-        await loadDatabaseData();
+      } else {
+        localStorage.removeItem('rk_api_url');
       }
+      showToast('Server diatur: ' + getApiBaseUrl());
+      closeSettings();
+      if (state.currentUser) await loadDatabaseData();
     }
 
     function clearAppDataAndSession() {
@@ -1745,142 +1610,74 @@
     async function loadDatabaseData() {
       if (!state.currentUser) return;
       const base = getApiBaseUrl();
-      const isSupabase = base === 'supabase' || !base.startsWith('http');
-      const pabrikId = state.currentUser.pabrik_id || 1;
-      const pedagangId = state.currentUser.pedagang_id || 7;
+      const host = base.replace(/^https?:\/\//, '');
+      const pabrikId = state.currentUser.pabrik_id;
+      const pedagangId = state.currentUser.pedagang_id;
       const connStatusEl = document.getElementById('connStatus');
 
       if (connStatusEl) {
-        connStatusEl.textContent = isSupabase ? 'Menghubungkan ke Supabase Cloud...' : ('Menghubungkan ke ' + base.replace(/^https?:\/\//, '') + '...');
+        connStatusEl.textContent = 'Menghubungkan ke ' + host + '...';
         connStatusEl.style.color = '#38bdf8';
       }
 
+      if (!pedagangId) {
+        if (connStatusEl) {
+          connStatusEl.textContent = 'Akun belum terhubung ke data pedagang';
+          connStatusEl.style.color = '#f87171';
+        }
+        showToast('Akun ini belum dihubungkan ke data pedagang. Hubungi admin pabrik.');
+        return;
+      }
+
       let anySuccess = false;
+      const q = `pabrik_id=${encodeURIComponent(pabrikId)}&pedagang_id=${encodeURIComponent(pedagangId)}`;
 
-      if (isSupabase) {
-        // 1. Ambil Produk langsung dari Supabase REST API
-        try {
-          const prods = await supabaseRequest(`tabel_produk?pabrik_id=eq.${pabrikId}&order=nama_produk.asc`);
-          if (Array.isArray(prods) && prods.length > 0) {
-            state.products = prods;
-            renderProductOptions();
-            renderCatalog();
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil produk dari Supabase:', err);
-          fallbackLocalProducts();
+      try {
+        const data = await apiFetch(`/api/produk?pabrik_id=${encodeURIComponent(pabrikId)}`);
+        if (Array.isArray(data.data) && data.data.length > 0) {
+          state.products = data.data;
+          renderProductOptions();
+          renderCatalog();
         }
+        anySuccess = true;
+      } catch (err) {
+        console.warn('Gagal ambil produk:', err);
+        if (!state.currentUser) return;
+        fallbackLocalProducts();
+      }
 
-        // 2. Ambil Riwayat Transaksi Distribusi langsung dari Supabase
-        try {
-          const rows = await supabaseRequest(`tabel_transaksi_distribusi?pabrik_id=eq.${pabrikId}&pedagang_id=eq.${pedagangId}&order=tanggal.desc,id.desc&limit=50`);
-          if (Array.isArray(rows)) {
-            state.checkpoints = rows.map(r => {
-              let meta = {};
-              try {
-                if (r.keterangan && r.keterangan.startsWith('{')) {
-                  meta = JSON.parse(r.keterangan);
-                }
-              } catch { }
-              const prod = state.products.find(p => p.id === r.produk_id);
-              const rawMethod = (meta.metode_bayar || 'piutang').toLowerCase().trim();
-              const isTunai = rawMethod === 'tunai' || rawMethod === 'lunas' || rawMethod === 'cash';
-              return {
-                id: r.id,
-                tanggal: r.tanggal,
-                nama_warung: meta.nama_warung || 'Warung Rekanan',
-                alamat_warung: meta.alamat_warung || '',
-                qty: Number(r.qty) || 0,
-                nama_produk: prod ? prod.nama_produk : (r.nama_produk || 'Kerupuk'),
-                satuan: prod ? prod.satuan : 'Bal',
-                total_jual: Number(r.total_jual) || 0,
-                metode_bayar: isTunai ? 'tunai' : 'piutang',
-                foto_bukti: meta.foto_bukti || null,
-                latitude: meta.latitude || null,
-                longitude: meta.longitude || null,
-                catatan: meta.catatan || ''
-              };
-            });
-            renderHistory();
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil riwayat distribusi dari Supabase:', err);
+      try {
+        const data = await apiFetch(`/api/checkpoint?${q}`);
+        if (Array.isArray(data.checkPoints)) {
+          state.checkpoints = data.checkPoints;
+          renderHistory();
+          anySuccess = true;
         }
+      } catch (err) {
+        console.warn('Gagal ambil riwayat check-point:', err);
+        if (!state.currentUser) return;
+      }
 
-        // 3. Ambil Info Saldo Piutang Pedagang langsung dari Supabase
-        try {
-          const pedRows = await supabaseRequest(`tabel_pedagang?id=eq.${pedagangId}&select=id,nama_pedagang,saldo_piutang,limit_piutang`);
-          if (Array.isArray(pedRows) && pedRows.length > 0) {
-            const ped = pedRows[0];
-            document.getElementById('debtValue').textContent = `Rp ${(Number(ped.saldo_piutang) || 0).toLocaleString('id-ID')}`;
-            document.getElementById('plafonValue').textContent = `Rp ${(Number(ped.limit_piutang) || 0).toLocaleString('id-ID')}`;
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil data pedagang dari Supabase:', err);
+      try {
+        const data = await apiFetch(`/api/laporan/kartu-piutang?${q}`);
+        if (data.data) {
+          document.getElementById('debtValue').textContent = `Rp ${(data.data.saldoPiutangSaatIni || 0).toLocaleString('id-ID')}`;
+          document.getElementById('plafonValue').textContent = `Rp ${(data.data.limitPiutang || 0).toLocaleString('id-ID')}`;
+          anySuccess = true;
         }
+      } catch (err) {
+        console.warn('Gagal ambil kartu piutang:', err);
+        if (!state.currentUser) return;
+      }
 
-        if (connStatusEl) {
-          if (anySuccess) {
-            connStatusEl.textContent = 'Supabase Cloud Terhubung';
-            connStatusEl.style.color = '#34d399';
-          } else {
-            connStatusEl.textContent = 'Gagal Hubung Supabase';
-            connStatusEl.style.color = '#f87171';
-            showToast('Gagal fetch data dari Supabase Cloud. Periksa koneksi internet.');
-          }
-        }
-      } else {
-        // Mode Server Backend Kustom (Next.js / Vercel / IP Lokal)
-        try {
-          const res = await fetchWithTimeout(`${base}/api/produk?pabrik_id=${pabrikId}`, {}, 8000);
-          const data = await res.json();
-          if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-            state.products = data.data;
-            renderProductOptions();
-            renderCatalog();
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil produk dari database:', err);
-          fallbackLocalProducts();
-        }
-
-        try {
-          const res = await fetchWithTimeout(`${base}/api/checkpoint?pabrik_id=${pabrikId}&pedagang_id=${pedagangId}`, {}, 8000);
-          const data = await res.json();
-          if (data.success && Array.isArray(data.checkPoints)) {
-            state.checkpoints = data.checkPoints;
-            renderHistory();
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil checkpoint dari database:', err);
-        }
-
-        try {
-          const res = await fetchWithTimeout(`${base}/api/laporan/kartu-piutang?pabrik_id=${pabrikId}&pedagang_id=${pedagangId}`, {}, 8000);
-          const data = await res.json();
-          if (data.success && data.data) {
-            document.getElementById('debtValue').textContent = `Rp ${(data.data.saldoPiutangSaatIni || 0).toLocaleString('id-ID')}`;
-            document.getElementById('plafonValue').textContent = `Rp ${(data.data.limitPiutang || 0).toLocaleString('id-ID')}`;
-            anySuccess = true;
-          }
-        } catch (err) {
-          console.warn('Gagal ambil kartu piutang dari database:', err);
-        }
-
-        if (connStatusEl) {
-          if (anySuccess) {
-            connStatusEl.textContent = 'Database Terhubung (' + base.replace(/^https?:\/\//, '') + ')';
-            connStatusEl.style.color = '#34d399';
-          } else {
-            connStatusEl.textContent = 'Gagal Fetch (' + base.replace(/^https?:\/\//, '') + ')';
-            connStatusEl.style.color = '#f87171';
-            showToast('Gagal fetch data ke ' + base + '. Buka Pengaturan untuk cek alamat IP.');
-          }
+      if (connStatusEl) {
+        if (anySuccess) {
+          connStatusEl.textContent = 'Database Terhubung (' + host + ')';
+          connStatusEl.style.color = '#34d399';
+        } else {
+          connStatusEl.textContent = 'Gagal terhubung (' + host + ')';
+          connStatusEl.style.color = '#f87171';
+          showToast('Gagal mengambil data dari ' + base + '. Periksa koneksi internet.');
         }
       }
     }
@@ -1942,8 +1739,6 @@
         if (item.foto_bukti) {
           if (item.foto_bukti.startsWith('http') || item.foto_bukti.startsWith('data:')) {
             photoSrc = item.foto_bukti;
-          } else if (base === 'supabase') {
-            photoSrc = `${SUPABASE_CONFIG.url}/storage/v1/object/public/drop-photos/${item.foto_bukti.replace(/^\/?(uploads\/)?/, '')}`;
           } else {
             photoSrc = `${base}${item.foto_bukti.startsWith('/') ? '' : '/'}${item.foto_bukti}`;
           }
@@ -1990,34 +1785,7 @@
       if (!confirm('Apakah Anda yakin ingin menghapus data drop ini dari database?')) return;
       try {
         showToast('Menghapus data drop...');
-        const base = getApiBaseUrl();
-        const isSupabase = base === 'supabase' || !base.startsWith('http');
-        if (isSupabase) {
-          const rows = await supabaseRequest(`tabel_transaksi_distribusi?id=eq.${distId}`);
-          if (rows && rows.length > 0) {
-            const r = rows[0];
-            if (r.produk_id && r.qty) {
-              try {
-                const prods = await supabaseRequest(`tabel_produk?id=eq.${r.produk_id}`);
-                if (prods && prods[0]) {
-                  await supabaseRequest(`tabel_produk?id=eq.${r.produk_id}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ stok: (Number(prods[0].stok) || 0) + Number(r.qty) })
-                  });
-                }
-              } catch (e) {}
-            }
-            if (r.jurnal_id) {
-              try {
-                await supabaseRequest(`tabel_jurnal_detail?jurnal_id=eq.${r.jurnal_id}`, { method: 'DELETE' });
-                await supabaseRequest(`tabel_jurnal_transaksi?id=eq.${r.jurnal_id}`, { method: 'DELETE' });
-              } catch (e) {}
-            }
-            await supabaseRequest(`tabel_transaksi_distribusi?id=eq.${distId}`, { method: 'DELETE' });
-          }
-        } else {
-          await fetchWithTimeout(`${base}/api/transaksi/${distId}`, { method: 'DELETE' }, 8000);
-        }
+        await apiFetch(`/api/checkpoint?id=${encodeURIComponent(distId)}`, { method: 'DELETE' });
         showToast('Data drop berhasil dihapus!');
         await loadDatabaseData();
       } catch (err) {
@@ -2049,224 +1817,50 @@
       const btn = document.getElementById('btnSubmit');
       const btnText = document.getElementById('btnSubmitText');
       btn.disabled = true;
-      btnText.textContent = 'Menyimpan ke Supabase Cloud...';
+      btnText.textContent = 'Menyimpan ke server...';
 
       const chosenMethod = document.getElementById('selectedPaymentMethod')?.value || state.paymentMethod || 'piutang';
       const isTunai = chosenMethod === 'tunai' || chosenMethod === 'lunas' || chosenMethod === 'cash';
       const finalPaymentMethod = isTunai ? 'tunai' : 'piutang';
-
-      const base = getApiBaseUrl();
-      const isSupabase = base === 'supabase' || !base.startsWith('http');
-      const pabrikId = state.currentUser?.pabrik_id || 1;
-      const pedagangId = state.currentUser?.pedagang_id || 7;
       const tanggal = new Date().toISOString().slice(0, 10);
-      const totalJual = qty * price;
+
+      // pabrik & pedagang ditentukan server dari sesi login
+      const payload = {
+        nama_warung: warung,
+        alamat_warung: address,
+        produk_id: Number(productId),
+        qty: qty,
+        harga_jual: price,
+        metode_bayar: finalPaymentMethod,
+        catatan: notes,
+        latitude: state.currentLocation ? state.currentLocation.lat : null,
+        longitude: state.currentLocation ? state.currentLocation.lng : null,
+        akurasi_meter: state.currentLocation ? Math.round(state.currentLocation.acc) : null,
+        foto_bukti: state.currentPhoto,
+        tanggal: tanggal
+      };
 
       try {
-        if (isSupabase) {
-          // 1. Upload foto bukti ke Supabase Storage bucket 'drop-photos' jika ada
-          let publicPhotoUrl = null;
-          if (state.currentPhoto) {
-            btnText.textContent = 'Mengunggah foto bukti ke Supabase Storage...';
-            try {
-              publicPhotoUrl = await uploadPhotoToSupabase(state.currentPhoto);
-            } catch (pErr) {
-              console.warn('Upload foto bukti gagal, lanjutkan tanpa foto:', pErr);
-            }
-          }
+        const result = await apiFetch('/api/checkpoint', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }, 30000);
 
-          btnText.textContent = 'Mencatat transaksi & jurnal akuntansi...';
-
-          // 2. Ambil data produk, akun COA, dan data pedagang
-          const [prods, coaAccounts, pedagangRows] = await Promise.all([
-            supabaseRequest(`tabel_produk?id=eq.${productId}`),
-            supabaseRequest(`tabel_akun_perkiraan?pabrik_id=eq.${pabrikId}`),
-            supabaseRequest(`tabel_pedagang?id=eq.${pedagangId}`)
-          ]);
-
-          const prod = prods[0] || { harga_beli: price, nama_produk: 'Kerupuk', stok: 100 };
-          const pedagang = pedagangRows[0] || { nama_pedagang: 'Bang Udin', saldo_piutang: 0 };
-          const unitHPP = Number(prod.harga_beli) || price;
-          const totalHPP = qty * unitHPP;
-          const currentSaldoPiutang = Number(pedagang.saldo_piutang) || 0;
-
-          const akunKas = coaAccounts.find(a => a.kode_akun === '1001') || { id: 1 };
-          const akunPiutang = coaAccounts.find(a => a.kode_akun === '1002') || { id: 2 };
-          const akunPersediaan = coaAccounts.find(a => a.kode_akun === '1003') || { id: 3 };
-          const akunPendapatan = coaAccounts.find(a => a.kode_akun === '4001') || { id: 8 };
-          const akunHPP = coaAccounts.find(a => a.kode_akun === '5001') || { id: 9 };
-
-          const randSuffix = Math.floor(1000 + Math.random() * 9000);
-          const dateClean = tanggal.replace(/-/g, '');
-          const nomorBuktiDist = `DIST-P${pabrikId}-${dateClean}-${randSuffix}`;
-
-          const metaCheckpoint = {
-            tipe: 'CHECKPOINT_DROP',
-            nama_warung: warung,
-            alamat_warung: address,
-            latitude: state.currentLocation ? state.currentLocation.lat : null,
-            longitude: state.currentLocation ? state.currentLocation.lng : null,
-            akurasi: state.currentLocation ? Math.round(state.currentLocation.acc) : null,
-            foto_bukti: publicPhotoUrl,
-            catatan: notes,
-            metode_bayar: finalPaymentMethod
-          };
-
-          // A. Jurnal Distribusi Penjualan
-          const distJurnalRows = await supabaseRequest('tabel_jurnal_transaksi', {
-            method: 'POST',
-            body: JSON.stringify([{
-              pabrik_id: pabrikId,
-              tanggal: tanggal,
-              nomor_bukti: nomorBuktiDist,
-              tipe_transaksi: 'DISTRIBUSI_PENJUALAN',
-              referensi: `${pedagang.nama_pedagang} - ${prod.nama_produk}`,
-              keterangan: `Distribusi ${qty} Bal ${prod.nama_produk} ke ${warung}`,
-              total_nominal: totalJual
-            }])
-          });
-          const distJurnalId = distJurnalRows[0]?.id;
-
-          if (distJurnalId) {
-            await supabaseRequest('tabel_jurnal_detail', {
-              method: 'POST',
-              body: JSON.stringify([
-                { jurnal_id: distJurnalId, akun_id: akunPiutang.id, debit: totalJual, kredit: 0, catatan: `Piutang dagang atas ${warung}` },
-                { jurnal_id: distJurnalId, akun_id: akunPendapatan.id, debit: 0, kredit: totalJual, catatan: `Pendapatan penjualan ${prod.nama_produk}` },
-                { jurnal_id: distJurnalId, akun_id: akunHPP.id, debit: totalHPP, kredit: 0, catatan: `Beban pokok penjualan ${prod.nama_produk}` },
-                { jurnal_id: distJurnalId, akun_id: akunPersediaan.id, debit: 0, kredit: totalHPP, catatan: `Pengurangan persediaan gudang` }
-              ])
-            });
-          }
-
-          // B. Jika Tunai / Lunas: Catat Jurnal Setoran Kas Otomatis
-          if (finalPaymentMethod === 'tunai') {
-            const nomorBuktiSetor = `SETOR-P${pabrikId}-${dateClean}-${randSuffix}`;
-            const setorJurnalRows = await supabaseRequest('tabel_jurnal_transaksi', {
-              method: 'POST',
-              body: JSON.stringify([{
-                pabrik_id: pabrikId,
-                tanggal: tanggal,
-                nomor_bukti: nomorBuktiSetor,
-                tipe_transaksi: 'SETORAN_PIUTANG',
-                referensi: `${pedagang.nama_pedagang} - ${warung}`,
-                keterangan: `Pembayaran Tunai Lunas saat Drop di ${warung}`,
-                total_nominal: totalJual
-              }])
-            });
-            const setorJurnalId = setorJurnalRows[0]?.id;
-            if (setorJurnalId) {
-              await supabaseRequest('tabel_jurnal_detail', {
-                method: 'POST',
-                body: JSON.stringify([
-                  { jurnal_id: setorJurnalId, akun_id: akunKas.id, debit: totalJual, kredit: 0, catatan: `Penerimaan Kas Lunas saat drop di ${warung}` },
-                  { jurnal_id: setorJurnalId, akun_id: akunPiutang.id, debit: 0, kredit: totalJual, catatan: `Pelunasan piutang tunai ${warung}` }
-                ])
-              });
-            }
-          }
-
-          // C. Update Stok Produk di Supabase
-          const newStock = Math.max(0, (Number(prod.stok) || 0) - qty);
-          await supabaseRequest(`tabel_produk?id=eq.${productId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ stok: newStock })
-          });
-
-          // D. Update Saldo Piutang Pedagang (hanya bertambah jika piutang / titip bon)
-          if (finalPaymentMethod === 'piutang') {
-            const newSaldoPiutang = currentSaldoPiutang + totalJual;
-            await supabaseRequest(`tabel_pedagang?id=eq.${pedagangId}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ saldo_piutang: newSaldoPiutang })
-            });
-          }
-
-          // E. Insert Record Transaksi Distribusi
-          await supabaseRequest('tabel_transaksi_distribusi', {
-            method: 'POST',
-            body: JSON.stringify([{
-              pabrik_id: pabrikId,
-              tanggal: tanggal,
-              pedagang_id: pedagangId,
-              produk_id: Number(productId),
-              qty: qty,
-              harga_beli: unitHPP,
-              harga_jual: price,
-              total_jual: totalJual,
-              total_hpp: totalHPP,
-              jurnal_id: distJurnalId || null,
-              keterangan: JSON.stringify(metaCheckpoint)
-            }])
-          });
-
-          showToast(`Berhasil tersimpan ke Supabase! Status: ${finalPaymentMethod === 'tunai' ? 'LUNAS (TUNAI)' : 'TITIP BON (PIUTANG)'}`);
-
-          // Reset Form
-          document.getElementById('warungName').value = '';
-          document.getElementById('warungAddress').value = '';
-          document.getElementById('dropNotes').value = '';
-          document.getElementById('dropQty').value = '1';
-          document.getElementById('photoPreview').classList.add('hidden');
-          document.getElementById('photoPreview').src = '';
-          state.currentPhoto = null;
-          setPaymentMethod('piutang');
-          calculateTotal();
-
-          // Refresh live data from Supabase
-          await loadDatabaseData();
-
-          // Beralih ke Tab Riwayat
-          setTimeout(() => switchTab('history', document.querySelectorAll('.nav-item')[1]), 600);
-
-        } else {
-          // Mode fallback ke server backend kustom
-          const payload = {
-            pedagang_id: pedagangId,
-            pabrik_id: pabrikId,
-            nama_warung: warung,
-            alamat_warung: address,
-            produk_id: Number(productId),
-            qty: qty,
-            harga_jual: price,
-            metode_bayar: finalPaymentMethod,
-            catatan: notes,
-            latitude: state.currentLocation ? state.currentLocation.lat : null,
-            longitude: state.currentLocation ? state.currentLocation.lng : null,
-            akurasi_meter: state.currentLocation ? Math.round(state.currentLocation.acc) : null,
-            foto_bukti: state.currentPhoto,
-            tanggal: tanggal
-          };
-
-          const res = await fetchWithTimeout(`${base}/api/checkpoint`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
-          }, 20000);
-
-          const result = await res.json();
-          if (result.success) {
-            showToast(`Berhasil tersimpan ke database! Bukti: ${result.nomorBukti || 'Terkonfirmasi'}`);
-            document.getElementById('warungName').value = '';
-            document.getElementById('warungAddress').value = '';
-            document.getElementById('dropNotes').value = '';
-            document.getElementById('dropQty').value = '1';
-            document.getElementById('photoPreview').classList.add('hidden');
-            document.getElementById('photoPreview').src = '';
-            state.currentPhoto = null;
-            setPaymentMethod('piutang');
-            calculateTotal();
-            await loadDatabaseData();
-            setTimeout(() => switchTab('history', document.querySelectorAll('.nav-item')[1]), 600);
-          } else {
-            showToast('Gagal simpan database: ' + (result.error || 'Server menolak transaksi'));
-          }
-        }
+        showToast(`Berhasil tersimpan! Bukti: ${result.nomorBukti || 'Terkonfirmasi'} (${finalPaymentMethod === 'tunai' ? 'LUNAS TUNAI' : 'TITIP BON'})`);
+        document.getElementById('warungName').value = '';
+        document.getElementById('warungAddress').value = '';
+        document.getElementById('dropNotes').value = '';
+        document.getElementById('dropQty').value = '1';
+        document.getElementById('photoPreview').classList.add('hidden');
+        document.getElementById('photoPreview').src = '';
+        state.currentPhoto = null;
+        setPaymentMethod('piutang');
+        calculateTotal();
+        await loadDatabaseData();
+        setTimeout(() => switchTab('history', document.querySelectorAll('.nav-item')[1]), 600);
       } catch (err) {
         console.error('Error simpan checkpoint:', err);
-        showToast('Koneksi ke Supabase gagal: ' + err.message);
+        showToast('Gagal simpan: ' + err.message);
       } finally {
         btn.disabled = false;
         btnText.textContent = 'Simpan Check-Point ke Database Pabrik';

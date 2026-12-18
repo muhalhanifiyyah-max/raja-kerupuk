@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { scopedSearchParams } from '@/lib/guard';
 import { getJurnalUmum } from '@/accounting';
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikId = searchParams.get('pabrik_id');
     const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 100;
     const startDate = searchParams.get('start_date');

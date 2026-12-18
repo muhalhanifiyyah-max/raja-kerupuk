@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
+import { getSession, isSuperAdmin } from '@/lib/guard';
 import { query, queryAll } from '@/supabase';
 import { initFactoryCOA, setorModalAwal, invalidateConsolidationCache } from '@/accounting';
 
-export async function GET() {
+export async function GET(request) {
   try {
-    const factories = await queryAll(`SELECT * FROM tabel_pabrik ORDER BY id ASC`);
+    const session = await getSession(request);
+    const factories = isSuperAdmin(session)
+      ? await queryAll(`SELECT * FROM tabel_pabrik ORDER BY id ASC`)
+      : await queryAll(`SELECT * FROM tabel_pabrik WHERE id = ? ORDER BY id ASC`, [session.pabrik_id]);
     return NextResponse.json({ success: true, data: factories });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

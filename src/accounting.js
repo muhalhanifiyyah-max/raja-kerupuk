@@ -1293,10 +1293,14 @@ async function getGlobalConsolidation() {
  * Delete a transaction/journal and revert its financial & inventory impact
  */
 async function deleteTransaction(pabrikId, jurnalId) {
-  const journal = await queryOne(
-    `SELECT * FROM tabel_jurnal_transaksi WHERE id = ? AND (? IS NULL OR pabrik_id = ?)`,
-    [jurnalId, pabrikId || null, pabrikId || null]
+  let journal = await queryOne(
+    `SELECT * FROM tabel_jurnal_transaksi WHERE id = ?`,
+    [jurnalId]
   );
+  // Filter pabrik di sini (parser fallback PostgREST tidak mendukung klausa OR bercampur AND)
+  if (journal && pabrikId && Number(journal.pabrik_id) !== Number(pabrikId)) {
+    journal = null;
+  }
 
   if (!journal) {
     throw new Error(`Transaksi dengan ID ${jurnalId} tidak ditemukan.`);
@@ -1365,10 +1369,14 @@ async function deleteTransaction(pabrikId, jurnalId) {
  * Update transaction metadata (tanggal, keterangan, referensi)
  */
 async function updateTransaction(pabrikId, jurnalId, { tanggal, keterangan, referensi }) {
-  const journal = await queryOne(
-    `SELECT * FROM tabel_jurnal_transaksi WHERE id = ? AND (? IS NULL OR pabrik_id = ?)`,
-    [jurnalId, pabrikId || null, pabrikId || null]
+  let journal = await queryOne(
+    `SELECT * FROM tabel_jurnal_transaksi WHERE id = ?`,
+    [jurnalId]
   );
+  // Filter pabrik di sini (parser fallback PostgREST tidak mendukung klausa OR bercampur AND)
+  if (journal && pabrikId && Number(journal.pabrik_id) !== Number(pabrikId)) {
+    journal = null;
+  }
 
   if (!journal) {
     throw new Error(`Transaksi dengan ID ${jurnalId} tidak ditemukan.`);

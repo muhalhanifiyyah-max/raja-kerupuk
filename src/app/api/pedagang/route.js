@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { getSession, scopePabrikId, scopedSearchParams } from '@/lib/guard';
 import { query, queryAll } from '@/supabase';
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikId = searchParams.get('pabrik_id');
 
     if (!pabrikId) {
@@ -25,6 +26,8 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
+    const session = await getSession(request);
+    body.pabrik_id = scopePabrikId(session, body.pabrik_id);
     const { pabrik_id, nama_pedagang, no_telepon, alamat, limit_piutang } = body;
 
     if (!pabrik_id || !nama_pedagang) {

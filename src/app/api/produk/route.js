@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server';
+import { getSession, scopePabrikId, loadOwnedRow, notFound, scopedSearchParams } from '@/lib/guard';
 import { query, queryAll } from '@/supabase';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-requested-with'
-};
+const corsHeaders = {}; // CORS ditangani oleh src/proxy.js
 
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
@@ -13,7 +10,7 @@ export async function OPTIONS() {
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikId = searchParams.get('pabrik_id');
 
     if (!pabrikId) {
@@ -35,6 +32,8 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
+    const session = await getSession(request);
+    body.pabrik_id = scopePabrikId(session, body.pabrik_id);
     const { pabrik_id, nama_produk, kategori, satuan, harga_beli, harga_jual, stok } = body;
 
     if (!pabrik_id || !nama_produk || !harga_beli || !harga_jual) {
@@ -73,7 +72,7 @@ export async function PUT(request) {
     const prodId = Number(id);
 
     // Ambil data produk sebelumnya jika ada field yang tidak dikirim
-    const existing = (await query(`SELECT * FROM tabel_produk WHERE id = ?`, [prodId]))[0];
+    const existing = await loadOwnedRow(await getSession(request), 'tabel_produk', prodId);
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Produk tidak ditemukan' }, { status: 404 });
     }
@@ -114,7 +113,7 @@ export async function PUT(request) {
 
 export async function DELETE(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const id = searchParams.get('id');
 
     if (!id) {
@@ -122,6 +121,10 @@ export async function DELETE(request) {
     }
 
     const prodId = Number(id);
+
+    if (!(await loadOwnedRow(await getSession(request), 'tabel_produk', prodId))) {
+      return notFound('Produk tidak ditemukan', corsHeaders);
+    }
 
     // Unlink foreign keys safely if any
     try {

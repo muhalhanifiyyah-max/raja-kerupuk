@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { query, queryAll } from '@/supabase';
 import { hashPassword } from '@/lib/auth';
+import { resolveAssignment, findDuplicateUser } from '@/lib/users';
 
 export async function GET() {
   try {
     const users = await queryAll(`
-      SELECT 
+      SELECT
         u.id,
         u.nama,
         u.email,
@@ -36,23 +37,39 @@ export async function POST(request) {
     if (!nama || !email || !username || !role) {
       return NextResponse.json({ success: false, error: 'Nama, Email, Username, dan Role wajib diisi' }, { status: 400 });
     }
+    if (!password || password.length < 6) {
+      return NextResponse.json({ success: false, error: 'Password wajib diisi, minimal 6 karakter' }, { status: 400 });
+    }
+
+    const dupError = await findDuplicateUser(username, email);
+    if (dupError) {
+      return NextResponse.json({ success: false, error: dupError }, { status: 409 });
+    }
+
+    let assignment;
+    try {
+      assignment = await resolveAssignment({ role, pabrik_id, pedagang_id, nama });
+    } catch (err) {
+      return NextResponse.json({ success: false, error: err.message }, { status: 400 });
+    }
 
     const inserted = await query(`
       INSERT INTO tabel_pengguna (nama, email, username, password, role, pabrik_id, pedagang_id, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING id, nama, email, username, role, pabrik_id, pedagang_id, status, created_at
     `, [
-      nama, 
-      email, 
-      username.toLowerCase().trim(), 
-      hashPassword(password || 'admin123'), 
-      role, 
-      pabrik_id ? Number(pabrik_id) : null, 
-      pedagang_id ? Number(pedagang_id) : null, 
+      nama,
+      email.trim(),
+      username.toLowerCase().trim(),
+      hashPassword(password),
+      role,
+      assignment.pabrikId,
+      assignment.pedagangId,
       status || 'aktif'
     ]);
 
-    return NextResponse.json({ success: true, data: inserted[0] });
+    const { password: _pw, ...safeUser } = inserted[0] || {};
+    return NextResponse.json({ success: true, data: safeUser });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
