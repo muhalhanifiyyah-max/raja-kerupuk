@@ -206,8 +206,10 @@ async function fallbackPostgrest(sql, params = []) {
       try {
         rows = await postgrestRequest(`${table}?${qs}`);
       } catch (err) {
-        console.warn(`PostgREST select fallback for ${table}:`, err.message);
-        rows = await postgrestRequest(`${table}?select=*`);
+        // Jangan pernah jatuh ke SELECT tanpa filter: itu mengembalikan seluruh tabel
+        // (termasuk data pabrik lain) seolah-olah hasil query yang benar.
+        console.error(`PostgREST select gagal untuk ${table}:`, err.message);
+        throw err;
       }
 
       if (!Array.isArray(rows)) return [];
@@ -398,11 +400,16 @@ async function fallbackPostgrest(sql, params = []) {
       const setParts = [];
       let curPart = '';
       let inQuotes = false;
+      let depth = 0; // jangan memotong koma di dalam fungsi, mis. GREATEST(0, kolom - 1)
       for (let i = 0; i < setClause.length; i++) {
         const ch = setClause[i];
         if (ch === "'" && setClause[i - 1] !== "\\") {
           inQuotes = !inQuotes;
-        } else if (ch === ',' && !inQuotes) {
+        } else if (!inQuotes && ch === '(') {
+          depth++;
+        } else if (!inQuotes && ch === ')') {
+          depth = Math.max(0, depth - 1);
+        } else if (ch === ',' && !inQuotes && depth === 0) {
           setParts.push(curPart.trim());
           curPart = '';
           continue;

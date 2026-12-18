@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { scopedSearchParams } from '@/lib/guard';
 import { getNeraca } from '@/accounting';
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikId = searchParams.get('pabrik_id');
     const asOfDate = searchParams.get('as_of_date');
 

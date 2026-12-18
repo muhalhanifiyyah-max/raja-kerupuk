@@ -1,12 +1,9 @@
 import { NextResponse } from 'next/server';
+import { scopedSearchParams } from '@/lib/guard';
 import { getKartuPiutangPedagang } from '@/accounting';
 import { queryOne } from '@/supabase';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-requested-with'
-};
+const corsHeaders = {}; // CORS ditangani oleh src/proxy.js
 
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
@@ -14,7 +11,7 @@ export async function OPTIONS() {
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikIdParam = searchParams.get('pabrik_id');
     const pedagangIdParam = searchParams.get('pedagang_id');
 

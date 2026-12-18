@@ -1,14 +1,11 @@
 import { NextResponse } from 'next/server';
 import { query, queryOne, queryAll } from '@/supabase';
-import { distribusiBarang, setorPembayaranPedagang } from '@/accounting';
+import { distribusiBarang, setorPembayaranPedagang, deleteTransaction } from '@/accounting';
+import { getSession, scopePedagangId, canAccessPabrik, notFound, forbidden, scopedSearchParams } from '@/lib/guard';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-requested-with'
-};
+const corsHeaders = {}; // CORS ditangani oleh src/proxy.js
 
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
@@ -76,7 +73,7 @@ async function saveBase64Image(base64Str) {
 // GET: Ambil daftar riwayat check-point drop
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pedagangId = searchParams.get('pedagang_id');
     const pabrikId = searchParams.get('pabrik_id');
 
@@ -173,9 +170,11 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
+    const session = await getSession(request);
+    // Akun pedagang hanya boleh mencatat drop atas namanya sendiri
+    body.pedagang_id = scopePedagangId(session, body.pedagang_id);
     const {
       pedagang_id,
-      pabrik_id,
       nama_warung,
       alamat_warung,
       produk_id,
@@ -203,11 +202,12 @@ export async function POST(request) {
 
     // Ambil info pedagang untuk pabrik_id
     const pedagang = await queryOne('SELECT * FROM tabel_pedagang WHERE id = ?', [pedagangIdNum]);
-    if (!pedagang) {
-      return NextResponse.json({ success: false, error: 'Pedagang tidak ditemukan' }, { status: 404 });
+    if (!pedagang || !canAccessPabrik(session, pedagang.pabrik_id)) {
+      return notFound('Pedagang tidak ditemukan', corsHeaders);
     }
 
-    const pabrikIdNum = Number(pabrik_id || pedagang.pabrik_id);
+    // Pabrik selalu mengikuti pabrik pedagang (bukan dari input klien)
+    const pabrikIdNum = Number(pedagang.pabrik_id);
     const prod = await queryOne('SELECT * FROM tabel_produk WHERE id = ? AND pabrik_id = ?', [produkIdNum, pabrikIdNum]);
     if (!prod) {
       return NextResponse.json({ success: false, error: 'Produk tidak ditemukan di pabrik ini' }, { status: 404 });
@@ -282,6 +282,35 @@ export async function POST(request) {
     }, { headers: corsHeaders });
   } catch (error) {
     console.error('POST /api/checkpoint error:', error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: corsHeaders });
+  }
+}
+
+// DELETE: hapus satu check-point drop (id = id tabel_transaksi_distribusi) dan pulihkan stok/piutang
+export async function DELETE(request) {
+  try {
+    const session = await getSession(request);
+    const searchParams = await scopedSearchParams(request);
+    const distId = Number(searchParams.get('id'));
+    if (!distId) {
+      return NextResponse.json({ success: false, error: 'ID check-point diperlukan' }, { status: 400, headers: corsHeaders });
+    }
+
+    const dist = await queryOne('SELECT id, pabrik_id, pedagang_id, jurnal_id FROM tabel_transaksi_distribusi WHERE id = ?', [distId]);
+    if (!dist || !canAccessPabrik(session, dist.pabrik_id)) {
+      return notFound('Check-point tidak ditemukan', corsHeaders);
+    }
+    if (session.role === 'pedagang' && Number(dist.pedagang_id) !== Number(session.pedagang_id)) {
+      return forbidden('Anda hanya boleh menghapus drop milik Anda sendiri', corsHeaders);
+    }
+    if (!dist.jurnal_id) {
+      return NextResponse.json({ success: false, error: 'Check-point ini tidak memiliki jurnal; hapus melalui admin pabrik' }, { status: 409, headers: corsHeaders });
+    }
+
+    const result = await deleteTransaction(Number(dist.pabrik_id), Number(dist.jurnal_id));
+    return NextResponse.json(result, { headers: corsHeaders });
+  } catch (error) {
+    console.error('DELETE /api/checkpoint error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: corsHeaders });
   }
 }

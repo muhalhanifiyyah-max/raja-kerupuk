@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query, queryOne } from '@/supabase';
 import { hashPassword } from '@/lib/auth';
+import { resolveAssignment, findDuplicateUser } from '@/lib/users';
 
 export async function GET(request, { params }) {
   try {
@@ -29,18 +30,33 @@ export async function PUT(request, { params }) {
     if (!nama || !email || !username || !role) {
       return NextResponse.json({ success: false, error: 'Data pengguna tidak lengkap' }, { status: 400 });
     }
+    if (password && password.trim().length > 0 && password.length < 6) {
+      return NextResponse.json({ success: false, error: 'Password minimal 6 karakter' }, { status: 400 });
+    }
+
+    const dupError = await findDuplicateUser(username, email, Number(id));
+    if (dupError) {
+      return NextResponse.json({ success: false, error: dupError }, { status: 409 });
+    }
+
+    let assignment;
+    try {
+      assignment = await resolveAssignment({ role, pabrik_id, pedagang_id, nama });
+    } catch (err) {
+      return NextResponse.json({ success: false, error: err.message }, { status: 400 });
+    }
 
     let sql = `
-      UPDATE tabel_pengguna 
+      UPDATE tabel_pengguna
       SET nama = ?, email = ?, username = ?, role = ?, pabrik_id = ?, pedagang_id = ?, status = ?
     `;
     const paramsList = [
-      nama, 
-      email, 
-      username.toLowerCase().trim(), 
-      role, 
-      pabrik_id ? Number(pabrik_id) : null, 
-      pedagang_id ? Number(pedagang_id) : null, 
+      nama,
+      email.trim(),
+      username.toLowerCase().trim(),
+      role,
+      assignment.pabrikId,
+      assignment.pedagangId,
       status || 'aktif'
     ];
 
@@ -58,7 +74,8 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ success: false, error: 'Pengguna tidak ditemukan' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: updated[0] });
+    const { password: _pw, ...safeUser } = updated[0] || {};
+    return NextResponse.json({ success: true, data: safeUser });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

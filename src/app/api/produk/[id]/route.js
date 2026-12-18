@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server';
+import { getSession, loadOwnedRow, notFound } from '@/lib/guard';
 import { query, queryOne } from '@/supabase';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-requested-with'
-};
+const corsHeaders = {}; // CORS ditangani oleh src/proxy.js
 
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
@@ -14,7 +11,7 @@ export async function OPTIONS() {
 export async function GET(request, { params }) {
   try {
     const { id } = await params;
-    const prod = await queryOne(`SELECT * FROM tabel_produk WHERE id = ?`, [Number(id)]);
+    const prod = await loadOwnedRow(await getSession(request), 'tabel_produk', id);
     if (!prod) {
       return NextResponse.json({ success: false, error: 'Produk tidak ditemukan' }, { status: 404, headers: corsHeaders });
     }
@@ -31,7 +28,7 @@ export async function PUT(request, { params }) {
     const body = await request.json();
     const { nama_produk, kategori, satuan, harga_beli, harga_jual, stok } = body;
 
-    const existing = await queryOne(`SELECT * FROM tabel_produk WHERE id = ?`, [prodId]);
+    const existing = await loadOwnedRow(await getSession(request), 'tabel_produk', prodId);
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Produk tidak ditemukan' }, { status: 404, headers: corsHeaders });
     }
@@ -74,6 +71,10 @@ export async function DELETE(request, { params }) {
   try {
     const { id } = await params;
     const prodId = Number(id);
+
+    if (!(await loadOwnedRow(await getSession(request), 'tabel_produk', prodId))) {
+      return notFound('Produk tidak ditemukan', corsHeaders);
+    }
 
     try {
       await query(`UPDATE tabel_transaksi_pembelian SET produk_id = NULL WHERE produk_id = ?`, [prodId]);

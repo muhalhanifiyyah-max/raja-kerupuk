@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { scopedSearchParams } from '@/lib/guard';
 import { query, queryOne, queryAll, postgrestRequest } from '@/supabase';
 import { getNeraca, getLabaRugi, getGlobalConsolidation, getJurnalUmum } from '@/accounting';
 
@@ -32,7 +33,7 @@ async function getMonthlySales(pabrikId) {
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
+    const searchParams = await scopedSearchParams(request);
     const pabrikIdParam = searchParams.get('pabrik_id');
 
     // Jika mode Super Admin (pabrik_id=all)

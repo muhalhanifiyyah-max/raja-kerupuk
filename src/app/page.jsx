@@ -149,6 +149,7 @@ export default function App() {
   const [pabrikForm, setPabrikForm] = useState({ nama_pabrik: '', alamat: '', telepon: '', penanggung_jawab: '', modal_awal: '100000000' });
   const [editPabrikForm, setEditPabrikForm] = useState({ id: null, nama_pabrik: '', alamat: '', telepon: '', penanggung_jawab: '' });
   const [userForm, setUserForm] = useState({ id: null, nama: '', email: '', username: '', password: '', role: 'admin_pabrik', pabrik_id: '1', pedagang_id: '', status: 'aktif' });
+  const [akunPedagangOptions, setAkunPedagangOptions] = useState([]);
   const [selectedPabrikToDelete, setSelectedPabrikToDelete] = useState(null);
   const [selectedUserToDelete, setSelectedUserToDelete] = useState(null);
   const [editTransactionForm, setEditTransactionForm] = useState({ id: null, nomor_bukti: '', tanggal: '', referensi: '', keterangan: '', tipe_transaksi: '', total_nominal: 0 });
@@ -478,9 +479,14 @@ export default function App() {
       }
     } catch { }
     checkAuth();
-    loadFactories();
-    loadUsers();
   }, []);
+
+  // Muat data master setelah login (API menolak request tanpa sesi)
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'pedagang') return;
+    loadFactories();
+    if (currentUser.role === 'super_admin') loadUsers();
+  }, [currentUser?.id]);
 
   useEffect(() => {
     try {
@@ -494,11 +500,12 @@ export default function App() {
   }, [darkMode]);
 
   useEffect(() => {
+    if (!currentUser || currentUser.role === 'pedagang') return;
     if (selectedPabrikId) {
       loadDashboard(selectedPabrikId);
       loadCheckpoints(selectedPabrikId);
     }
-  }, [selectedPabrikId, activeTab]);
+  }, [selectedPabrikId, activeTab, currentUser?.id]);
 
   // Role guarding & hak akses menu
   useEffect(() => {
@@ -573,6 +580,42 @@ export default function App() {
   };
 
   // User CRUD Handlers
+  // Buka form "Tambah Akun"; pabrikId opsional untuk langsung menugaskan ke pabrik tertentu
+  const openTambahAkun = (pabrikId) => {
+    const targetPabrik = pabrikId ?? factories[0]?.id;
+    setUserForm({
+      id: null,
+      nama: '',
+      email: '',
+      username: '',
+      password: '',
+      role: 'admin_pabrik',
+      pabrik_id: targetPabrik ? String(targetPabrik) : '',
+      pedagang_id: '',
+      status: 'aktif'
+    });
+    setActiveModal('tambah_user');
+  };
+
+  // Muat daftar pedagang pabrik terpilih saat membuat/mengedit akun pedagang
+  useEffect(() => {
+    const isUserModal = activeModal === 'tambah_user' || activeModal === 'edit_user';
+    if (!isUserModal || userForm.role !== 'pedagang' || !userForm.pabrik_id) {
+      setAkunPedagangOptions([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/pedagang?pabrik_id=${userForm.pabrik_id}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled) setAkunPedagangOptions(data.success ? data.data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setAkunPedagangOptions([]);
+      });
+    return () => { cancelled = true; };
+  }, [activeModal, userForm.role, userForm.pabrik_id]);
+
   const handleSaveUser = async (e) => {
     e.preventDefault();
     try {
@@ -587,9 +630,10 @@ export default function App() {
       });
       const data = await res.json();
       if (data.success) {
-        showToast(isEdit ? 'Pengguna berhasil diperbarui!' : 'Pengguna baru berhasil ditambahkan!');
+        showToast(isEdit ? 'Akun berhasil diperbarui!' : 'Akun baru berhasil ditambahkan!');
         setActiveModal(null);
         await loadUsers();
+        if (superAdminSubTab !== 'users') setSuperAdminSubTab('users');
       } else {
         showToast(data.error || 'Gagal menyimpan pengguna', 'error');
       }
@@ -4707,6 +4751,13 @@ export default function App() {
                               </span>
                               <div className="flex items-center gap-1">
                                 <button
+                                  onClick={() => openTambahAkun(f.pabrik.id)}
+                                  title="Tambah Akun untuk Pabrik Ini"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
+                                >
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
                                   onClick={() => {
                                     setEditPabrikForm({
                                       id: f.pabrik.id,
@@ -4806,24 +4857,11 @@ export default function App() {
                     </div>
 
                     <button
-                      onClick={() => {
-                        setUserForm({
-                          id: null,
-                          nama: '',
-                          email: '',
-                          username: '',
-                          password: '',
-                          role: 'admin_pabrik',
-                          pabrik_id: factories[0]?.id ? String(factories[0].id) : '',
-                          pedagang_id: '',
-                          status: 'aktif'
-                        });
-                        setActiveModal('tambah_user');
-                      }}
+                      onClick={() => openTambahAkun()}
                       className="flex items-center gap-2 px-4 py-2.5 bg-[#191a23] text-white text-xs font-semibold rounded-full hover:bg-black shadow-sm self-start sm:self-auto"
                     >
                       <UserPlus className="w-4 h-4" />
-                      Tambah Pengguna Baru
+                      Tambah Akun
                     </button>
                   </div>
 
@@ -7216,7 +7254,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-4 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto border border-slate-100 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg text-slate-900">{activeModal === 'edit_user' ? 'Edit Pengguna' : 'Tambah Pengguna Baru'}</h3>
+              <h3 className="font-bold text-lg text-slate-900">{activeModal === 'edit_user' ? 'Edit Akun' : 'Tambah Akun'}</h3>
               <button onClick={() => setActiveModal(null)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
@@ -7268,6 +7306,7 @@ export default function App() {
                   type="password"
                   placeholder={activeModal === 'edit_user' ? '••••••••' : 'Password login'}
                   required={activeModal === 'tambah_user'}
+                  minLength={6}
                   value={userForm.password}
                   onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
                   className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none font-mono"
@@ -7279,7 +7318,7 @@ export default function App() {
                   <label className="text-xs font-bold text-slate-700 block mb-1">Peran (Role)</label>
                   <select
                     value={userForm.role}
-                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value, pedagang_id: '' })}
                     className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none"
                   >
                     <option value="super_admin">Super Admin (Owner)</option>
@@ -7304,8 +7343,9 @@ export default function App() {
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">Tugaskan ke Pabrik</label>
                   <select
-                    value={userForm.pabrik_id}
-                    onChange={(e) => setUserForm({ ...userForm, pabrik_id: e.target.value })}
+                    required
+                    value={userForm.pabrik_id ?? ''}
+                    onChange={(e) => setUserForm({ ...userForm, pabrik_id: e.target.value, pedagang_id: '' })}
                     className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none"
                   >
                     <option value="">-- Pilih Pabrik --</option>
@@ -7315,6 +7355,25 @@ export default function App() {
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {userForm.role === 'pedagang' && userForm.pabrik_id && (
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Data Pedagang</label>
+                  <select
+                    value={userForm.pedagang_id ? String(userForm.pedagang_id) : 'new'}
+                    onChange={(e) => setUserForm({ ...userForm, pedagang_id: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none"
+                  >
+                    <option value="new">+ Buat data pedagang baru (pakai nama akun)</option>
+                    {akunPedagangOptions.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.nama_pedagang}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 mt-1">Akun pedagang harus terhubung ke satu data pedagang di pabrik ini.</p>
                 </div>
               )}
 
@@ -7330,7 +7389,7 @@ export default function App() {
                   type="submit"
                   className="flex-1 py-2.5 text-xs font-semibold bg-[#191a23] text-white rounded-xl hover:bg-black shadow-sm"
                 >
-                  {activeModal === 'edit_user' ? 'Simpan Pengguna' : 'Tambah Pengguna'}
+                  {activeModal === 'edit_user' ? 'Simpan Akun' : 'Tambah Akun'}
                 </button>
               </div>
             </form>

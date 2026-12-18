@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
+import { getSession, scopePabrikId } from '@/lib/guard';
 import { beliPersediaan } from '@/accounting';
 
 export async function POST(request) {
   try {
     const body = await request.json();
+    const session = await getSession(request);
+    body.pabrik_id = scopePabrikId(session, body.pabrik_id);
     const { pabrik_id, produk_id, qty, harga_beli, tanggal, keterangan } = body;
 
     if (!pabrik_id || !produk_id || !qty || !harga_beli) {

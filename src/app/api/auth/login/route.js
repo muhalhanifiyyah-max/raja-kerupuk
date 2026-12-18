@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query, queryOne } from '@/supabase';
-import { verifyPassword, hashPassword } from '@/lib/auth';
+import { verifyPassword, hashPassword, needsRehash } from '@/lib/auth';
+import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
 
 export async function POST(request) {
   try {
@@ -44,7 +45,14 @@ export async function POST(request) {
       );
     }
 
-    // Check account status
+    if (!verifyPassword(password, user.password)) {
+      return NextResponse.json(
+        { success: false, error: 'Kredensial tidak valid. Periksa kembali username/email dan password Anda.' },
+        { status: 401 }
+      );
+    }
+
+    // Cek status akun (setelah password valid agar tidak membocorkan keberadaan akun)
     if (user.status === 'nonaktif') {
       return NextResponse.json(
         { success: false, error: 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Super Admin.' },
@@ -52,38 +60,10 @@ export async function POST(request) {
       );
     }
 
-    // Cryptographic & standard verification
-    let isValid = verifyPassword(password, user.password);
-
-    // If initial seed had standard default passwords
-    if (!isValid) {
-      const defaultMatch = 
-        (user.username === 'superadmin' && password === 'admin123') ||
-        (user.username === 'admin_depok' && (password === 'depok123' || password === 'admin123')) ||
-        (user.username === 'mamat_rahmat' && password === 'ssdd223344') ||
-        (user.username === 'pedagang_depok' && (password === 'password123' || password === 'pedagang123')) ||
-        (user.username === 'admin_berkah' && password === 'berkah123') ||
-        (user.username === 'admin_melati' && password === 'melati123') ||
-        (user.username === 'admin_solo' && password === 'solo123') ||
-        (user.username === 'cak_nanang' && password === 'pedagang123');
-
-      if (defaultMatch) {
-        isValid = true;
-      }
-    }
-
-    if (!isValid) {
-      return NextResponse.json(
-        { success: false, error: 'Password yang Anda masukkan salah.' },
-        { status: 401 }
-      );
-    }
-
-    // Auto-upgrade plain password to PBKDF2 hash in database
-    if (user.password && !user.password.startsWith('pbkdf2$')) {
+    // Upgrade hash lama (1000 iterasi) ke parameter terbaru
+    if (needsRehash(user.password)) {
       try {
-        const secureHash = hashPassword(password);
-        await query(`UPDATE tabel_pengguna SET password = ? WHERE id = ?`, [secureHash, user.id]);
+        await query(`UPDATE tabel_pengguna SET password = ? WHERE id = ?`, [hashPassword(password), user.id]);
       } catch (err) {
         console.error('Password hash upgrade warning:', err.message);
       }
@@ -92,20 +72,17 @@ export async function POST(request) {
     // Strip password from returned payload
     const { password: _, ...userData } = user;
 
-    // Create response and set secure HTTP-only cookie
+    const token = await createSessionToken(userData);
+
+    // Web memakai cookie httpOnly; aplikasi mobile memakai `token` sebagai Bearer
     const response = NextResponse.json({
       success: true,
       message: `Selamat datang kembali, ${userData.nama}!`,
-      user: userData
+      user: userData,
+      token
     });
 
-    response.cookies.set('rk_session', JSON.stringify(userData), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7 // 7 days
-    });
+    response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
 
     return response;
   } catch (error) {
